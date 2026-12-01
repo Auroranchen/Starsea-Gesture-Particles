@@ -1110,8 +1110,7 @@ input[type='range']:disabled { opacity: 0.35; }
 /* ═══════════════════════════════════════════════════════════
    课堂助手 Assistant
    —— 右侧设置面板与摄像头预览之间的空档，默认收起为气泡。
-   它是**本地检索式问答**，界面明确标注「本地知识库 · 不联网」，
-   不做「AI 生成」的暗示。
+   离线模式为本地知识库检索；在线模式需用户自带兼容接口及密钥。
 ══════════════════════════════════════════════════════════ */
 .assistant {
   position: fixed;
@@ -1168,6 +1167,21 @@ input[type='range']:disabled { opacity: 0.35; }
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.38);
   overflow: hidden;
 }
+
+.assistant.online .asst-panel { max-height: min(78dvh, 680px); }
+.asst-modebar { display: flex; gap: 6px; padding: 8px 10px 0; }
+.asst-mode { flex: 1; padding: 6px 4px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--ink-dim); font-size: 11px; cursor: pointer; }
+.asst-mode.active { color: var(--accent); border-color: rgba(255, 208, 113, 0.45); background: rgba(255, 208, 113, 0.1); }
+.asst-online-config { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); max-height: 45dvh; overflow-y: auto; }
+.asst-online-config.hidden { display: none; }
+.asst-online-config label { display: flex; flex-direction: column; gap: 3px; color: var(--ink-soft); font-size: 10px; }
+.asst-online-config input { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: rgba(255,255,255,.05); color: var(--ink); font-size: 11px; }
+.asst-online-config input:focus { outline: none; border-color: rgba(255, 208, 113, .5); }
+.asst-connect { padding: 6px; border: 1px solid rgba(255,208,113,.35); border-radius: 6px; background: rgba(255,208,113,.1); color: var(--accent); cursor: pointer; }
+.asst-online-hint, .asst-connection { margin: 0; color: var(--ink-dim); font-size: 10px; line-height: 1.5; }
+.asst-send:disabled { opacity: .5; cursor: wait; }
+.asst-add.hidden { display: none; }
+.assistant.online .msg-user, .assistant.online .msg-bot { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .asst-head {
   display: flex;

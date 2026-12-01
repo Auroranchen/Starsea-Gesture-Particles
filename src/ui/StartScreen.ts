@@ -30,7 +30,7 @@ export class StartScreen {
         <main class="start-main">
           <section class="start-copy" aria-labelledby="start-title">
             <p class="start-kicker"><span aria-hidden="true"></span> REALTIME SPATIAL EXPERIMENT</p>
-            <h1 id="start-title">传智杯：<br><span>智控星海</span></h1>
+            <h1 id="start-title"><span>智控星海</span></h1>
             <p class="start-description">
               用手势或鼠标塑造 GPU 粒子场。张开手掌让星云舒展，握拳让能量聚拢，在 Nebula、Galaxy、Ocean、Saturn、Heart 与 Pulse 六种实时场景之间切换。
             </p>

@@ -2,12 +2,9 @@ import type { SceneId } from '../config';
 import { KB, type KbEntry } from '../data/assistantKb';
 
 /**
- * Assistant — 右侧的课堂助手（**本地检索式问答，不联网、不调用大模型**）。
- *
- * 为什么不做成大模型：
- * 1. 赛题要求纯前端、可复现，评委环境不一定能联网、更不会带 API key；
- * 2. 浏览器直连大模型会把 key 暴露在客户端；
- * 3. 教学场景里"答错"的代价比"答不出"高得多——检索式回答每一条都可人工核对。
+ * Assistant — 离线本地知识库检索 + 用户自带 API 的在线 AI 问答。
+ * 在线模式仅供个人使用：密钥只存于当前页面内存，不持久化；浏览器直连服务商，
+ * 必须由服务商允许跨域请求（CORS）。不要在公开共享设备上填写密钥。
  *
  * 但它确实会"想一想"：命中哪几条知识、命中哪些词、匹配分多少，都摊开显示，
  * 对应评分表里「AI 响应状态提示友好（如流式、思考可视化）」这一条。
@@ -25,6 +22,19 @@ interface Hit {
 
 const STOP = /[\s，。、？！：；,.?!:;"'“”‘’（）()【】\[\]—…·]/g;
 const STORAGE_KEY = 'starsea.kb.custom.v1';
+type AssistantMode = 'offline' | 'online';
+type ChatMessage = { role: 'user' | 'assistant'; content: string };
+
+/** OpenAI 兼容的 Chat Completions 端点；仅允许 HTTPS 或本机开发地址。 */
+function validEndpoint(value: string): string {
+  const url = new URL(value);
+  const localhost = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && localhost)) {
+    throw new Error('接口地址必须使用 HTTPS（本机 localhost 可使用 HTTP）。');
+  }
+  if (url.username || url.password || url.hash) throw new Error('接口地址不能包含账户信息或片段。');
+  return url.toString();
+}
 
 function normalize(s: string): string {
   return s.toLowerCase().replace(STOP, '');
@@ -88,6 +98,12 @@ export class Assistant {
   private open = false;
   private scene: SceneId;
   private custom: KbEntry[] = [];
+  private mode: AssistantMode = 'offline';
+  private endpoint = '';
+  private model = '';
+  private apiKey = '';
+  private history: ChatMessage[] = [];
+  private request: AbortController | null = null;
 
   constructor(scene: SceneId) {
     this.scene = scene;
@@ -122,6 +138,15 @@ export class Assistant {
     this.open = false;
     this.element.classList.add('collapsed');
     this.element.classList.remove('open');
+    this.request?.abort();
+    this.request = null;
+    const keyInput = this.element.querySelector<HTMLInputElement>('.asst-key');
+    if (keyInput) keyInput.value = '';
+    this.apiKey = '';
+    this.endpoint = '';
+    this.model = '';
+    this.history = [];
+    this.refreshBadge();
   }
 
   // ── 自定义知识点的持久化 ──────────────────────────────────
@@ -168,7 +193,7 @@ export class Assistant {
         <header class="asst-head">
           <div class="asst-title">
             课堂助手
-            <span class="asst-badge" data-role="badge">本地知识库 · 不联网</span>
+            <span class="asst-badge" data-role="badge">离线本地知识库</span>
           </div>
           <div class="asst-actions">
             <button class="asst-add" type="button" title="添加知识点">＋</button>
@@ -176,6 +201,24 @@ export class Assistant {
           </div>
         </header>
 
+        <div class="asst-modebar" role="group" aria-label="课堂助手问答模式">
+          <button class="asst-mode active" data-asst-mode="offline" type="button" aria-pressed="true">离线本地知识库</button>
+          <button class="asst-mode" data-asst-mode="online" type="button" aria-pressed="false">在线 AI 模型</button>
+        </div>
+        <form class="asst-online-config hidden" autocomplete="off">
+          <label>接口地址（OpenAI 兼容 Chat Completions）
+            <input class="asst-endpoint" type="url" placeholder="https://api.example.com/v1/chat/completions" spellcheck="false" required />
+          </label>
+          <label>模型名称
+            <input class="asst-model" type="text" placeholder="例如：deepseek-chat" spellcheck="false" required />
+          </label>
+          <label>API Key（仅本页内存，不保存）
+            <input class="asst-key" type="password" placeholder="输入服务商提供的 API Key" autocomplete="new-password" spellcheck="false" required />
+          </label>
+          <button class="asst-connect" type="submit">连接在线模型</button>
+          <p class="asst-online-hint">仅发送提问、当前场景名和本模式的近期对话；不会发送摄像头画面或离线知识库。浏览器直连会向所填地址发送 Key，需服务商支持 CORS；勿在共享设备使用。</p>
+          <span class="asst-connection" role="status" aria-live="polite"></span>
+        </form>
         <div class="asst-body">
           <div class="asst-log" role="log" aria-live="polite"></div>
 
@@ -213,6 +256,13 @@ export class Assistant {
       </div>
     `;
 
+    this.element.querySelectorAll<HTMLButtonElement>('[data-asst-mode]').forEach((button) => {
+      button.addEventListener('click', () => this.setMode(button.dataset.asstMode as AssistantMode));
+    });
+    this.element.querySelector<HTMLFormElement>('.asst-online-config')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      this.configureOnline();
+    });
     this.element.querySelector<HTMLButtonElement>('.asst-bubble')
       ?.addEventListener('click', () => this.show());
     this.element.querySelector<HTMLButtonElement>('.asst-close')
@@ -248,9 +298,104 @@ export class Assistant {
   private refreshBadge(): void {
     const badge = this.element.querySelector<HTMLElement>('.asst-badge');
     if (!badge) return;
-    badge.textContent = this.custom.length
-      ? `本地知识库 ${this.totalEntries} 条 · 自建 ${this.custom.length}`
-      : '本地知识库 · 不联网';
+    badge.textContent = this.mode === 'online'
+      ? (this.apiKey ? `在线 AI · ${this.model}` : '在线 AI · 待连接')
+      : (this.custom.length
+        ? `离线本地知识库 ${this.totalEntries} 条 · 自建 ${this.custom.length}`
+        : '离线本地知识库 · 不联网');
+  }
+
+  private setMode(mode: AssistantMode): void {
+    if (mode === this.mode) return;
+    this.request?.abort();
+    this.request = null;
+    this.mode = mode;
+    this.element.classList.toggle('online', mode === 'online');
+    this.element.querySelectorAll<HTMLButtonElement>('[data-asst-mode]').forEach((button) => {
+      const active = button.dataset.asstMode === mode;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+    this.element.querySelector<HTMLElement>('.asst-online-config')?.classList.toggle('hidden', mode !== 'online');
+    this.element.querySelector<HTMLElement>('.asst-add')?.classList.toggle('hidden', mode !== 'offline');
+    this.element.querySelector<HTMLElement>('.asst-mine')?.classList.add('hidden');
+    this.toggleForm(false);
+    this.refreshBadge();
+    this.push(mode === 'online'
+      ? '已切换至在线 AI。填写接口地址、模型名称和 API Key，点“连接在线模型”后即可提问。'
+      : '已切换至离线本地知识库：仅检索预置与自建条目，不调用大模型。', 'bot');
+  }
+
+  private configureOnline(): void {
+    const status = this.element.querySelector<HTMLElement>('.asst-connection');
+    try {
+      const endpoint = validEndpoint(this.element.querySelector<HTMLInputElement>('.asst-endpoint')!.value.trim());
+      const model = this.element.querySelector<HTMLInputElement>('.asst-model')!.value.trim();
+      const keyInput = this.element.querySelector<HTMLInputElement>('.asst-key')!;
+      const apiKey = keyInput.value.trim();
+      if (!model || !apiKey) throw new Error('请填写模型名称和 API Key。');
+      this.request?.abort();
+      this.endpoint = endpoint;
+      this.model = model;
+      this.apiKey = apiKey;
+      this.history = [];
+      keyInput.value = '';
+      if (status) status.textContent = '配置已就绪，提问时连接；未验证接口是否可用。';
+      this.refreshBadge();
+    } catch (error) {
+      if (status) status.textContent = error instanceof Error ? error.message : '配置无效。';
+    }
+  }
+
+  private async askOnline(question: string): Promise<void> {
+    if (!this.apiKey || !this.endpoint || !this.model) {
+      this.push('请先在上方填写接口地址、模型名称、API Key 并点击“连接在线模型”。', 'bot');
+      return;
+    }
+    if (this.request) {
+      this.push('上一条在线提问尚未完成，请等待返回或切换模式取消。', 'bot');
+      return;
+    }
+    const controller = new AbortController();
+    this.request = controller;
+    const send = this.element.querySelector<HTMLButtonElement>('.asst-send');
+    if (send) send.disabled = true;
+    const pending = document.createElement('div');
+    pending.className = 'msg msg-bot';
+    pending.textContent = '在线模型正在回答…';
+    this.log().appendChild(pending);
+    this.log().scrollTop = this.log().scrollHeight;
+    const timeout = window.setTimeout(() => controller.abort(), 30000);
+    try {
+      const messages = [
+        { role: 'system', content: `你是“智控星海”的课堂助手。当前场景：${this.scene}。用简洁中文解释科学知识；不确定的内容明确说明，不编造数据。` },
+        ...this.history.slice(-8),
+        { role: 'user', content: question },
+      ];
+      const response = await fetch(this.endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}` },
+        body: JSON.stringify({ model: this.model, messages, stream: false }),
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error(`接口返回 HTTP ${response.status}。请检查地址、模型与 Key。`);
+      const data: unknown = await response.json();
+      const answer = (data as { choices?: Array<{ message?: { content?: unknown } }> })?.choices?.[0]?.message?.content;
+      if (typeof answer !== 'string' || !answer.trim()) throw new Error('接口响应缺少 choices[0].message.content；请确认使用兼容 Chat Completions 的接口。');
+      if (controller.signal.aborted || this.mode !== 'online') return;
+      pending.textContent = answer.trim(); // 在线模型返回不可信文本，禁止注入 HTML
+      this.history.push({ role: 'user', content: question }, { role: 'assistant', content: answer.trim() });
+      this.history = this.history.slice(-8);
+    } catch (error) {
+      if (controller.signal.aborted) pending.textContent = this.mode !== 'online' || !this.open
+        ? '已取消在线提问。'
+        : '请求超时（30 秒）。请检查网络或服务商状态。';
+      else pending.textContent = `${error instanceof Error ? error.message : '连接失败。'} 浏览器直连还需要服务商允许 CORS；未自动切换到离线答案。`;
+    } finally {
+      window.clearTimeout(timeout);
+      if (this.request === controller) this.request = null;
+      if (send) send.disabled = false;
+    }
   }
 
   private toggleForm(showIt: boolean): void {
@@ -382,17 +527,16 @@ export class Assistant {
   private push(html: string, role: 'user' | 'bot'): void {
     const el = document.createElement('div');
     el.className = `msg msg-${role}`;
-    el.innerHTML = html;
+    if (role === 'user') el.textContent = html;
+    else el.innerHTML = html;
     this.log().appendChild(el);
     this.log().scrollTop = this.log().scrollHeight;
   }
 
   private greet(): void {
     this.push(
-      `我是课堂助手。回答来自内置知识库（${this.totalEntries} 条），**按关键词检索**，不调用大模型——` +
-        `所以断网可用、答案固定，也不会编造数字。<br>` +
-        `可以直接问场景知识、操作方式、技术实现；也可以点右上角 <b>＋</b> 把你自己准备的知识点加进来，` +
-        `存在本机、刷新不丢。`,
+      `我是课堂助手。默认使用离线本地知识库（${this.totalEntries} 条），按关键词检索，不调用大模型，断网可用。<br>` +
+        `也可切换“在线 AI 模型”并自行配置 API。点右上角 <b>＋</b> 可添加本机知识点。`,
       'bot',
     );
     this.suggest();
@@ -419,6 +563,10 @@ export class Assistant {
 
   ask(question: string): void {
     this.push(question, 'user');
+    if (this.mode === 'online') {
+      void this.askOnline(question);
+      return;
+    }
     const hits = search(question, this.scene, this.custom);
 
     // 阈值 2.8：实测真命中普遍在 3.4 以上、无关提问在 1.9 以下；
