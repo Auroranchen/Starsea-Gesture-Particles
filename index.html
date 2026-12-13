@@ -10,6 +10,13 @@
   <body>
     <canvas id="scene"></canvas>
     <div id="app"></div>
+    <!-- file:// 无法加载 ES module。直接双击 dist/index.html 时给出明确入口，而不是静默黑屏。 -->
+    <div id="local-file-help" style="display:none;position:fixed;inset:0;z-index:99999;align-items:center;justify-content:center;padding:24px;background:#07050d;color:#f6f0ff;font:16px/1.8 system-ui,'Microsoft YaHei',sans-serif;text-align:center">
+      <div><h1 style="margin-bottom:12px;color:#ffd071">智控星海需要通过本地服务打开</h1>
+      <p>请回到项目根目录，双击 <strong>start.bat</strong>；或在项目目录运行 <strong>npm run dev</strong>，再访问终端显示的网址。</p>
+      <p style="color:#c6b9d8">不能直接双击 dist/index.html：浏览器会拦截 file:// 下的模块脚本。</p></div>
+    </div>
+    <script>if (location.protocol === 'file:') document.getElementById('local-file-help').style.display = 'flex';</script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
