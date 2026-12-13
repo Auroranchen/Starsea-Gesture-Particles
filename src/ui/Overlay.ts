@@ -102,7 +102,7 @@ export class Overlay {
           <tr><td>C</td><td>切换 调节盘 / 力场碰撞 交互模式</td></tr>
           <tr><td>S</td><td>打开 / 关闭设置面板</td></tr>
           <tr><td>H</td><td>隐藏 / 显示 HUD</td></tr>
-          <tr><td>P</td><td>显示 / 隐藏摄像头预览</td></tr>
+          <tr><td>P</td><td>显示 / 隐藏摄像头预览；预览内可主动开启本地表情线索分析</td></tr>
           <tr><td>R</td><td>重置粒子（重新播种）</td></tr>
           <tr><td>Esc</td><td>断开摄像头，返回启动页</td></tr>
           <tr><td>? &nbsp;/&nbsp; /</td><td>本帮助面板</td></tr>

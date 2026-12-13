@@ -44,7 +44,14 @@ function installErrorReporter(): void {
   });
   const original = console.error;
   console.error = (...args: unknown[]) => {
-    show(args.map((a) => (a instanceof Error ? a.message : String(a))).join(' '));
+    const message = args.map((a) => (a instanceof Error ? a.message : String(a))).join(' ');
+    // MediaPipe 的 TFLite 在部分浏览器把 CPU delegate 初始化提示发到 console.error；
+    // 这条 INFO 不是运行错误，不应触发页面底部的红色故障条。
+    if (/^INFO: Created TensorFlow Lite .* delegate for CPU\.?$/.test(message)) {
+      console.info(message);
+      return;
+    }
+    show(message);
     original.apply(console, args as unknown as []);
   };
 }
@@ -249,6 +256,7 @@ overlay.onFullscreen = () => {
   }
 };
 overlay.onExitToMenu = () => {
+  webcamPanel.stopExpression();
   input.detachHands();
   activeTracker = null;
   if (webcamPanel.visible) webcamPanel.toggle();
@@ -327,6 +335,7 @@ window.addEventListener('keydown', (e) => {
         teachingMode.stop();
         break;
       }
+      webcamPanel.stopExpression();
       input.detachHands();
       activeTracker = null;
       overlay.closePanels();

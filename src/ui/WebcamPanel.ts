@@ -1,4 +1,5 @@
 import type { HandTracker } from '../input/HandTracker';
+import { FaceExpression } from '../input/FaceExpression';
 import { classify, POSE_STABLE_FRAMES, POSE_THRESHOLDS, type HandPose } from '../input/GestureClassifier';
 
 const CONNECTIONS: Array<[number, number]> = [
@@ -35,6 +36,11 @@ export class WebcamPanel {
   private bars: Record<'l' | 'r', { closed: HTMLElement; spread: HTMLElement }>;
   private values: Record<'l' | 'r', { closed: HTMLElement; spread: HTMLElement; pinch: HTMLElement; pose: HTMLElement }>;
   private lastReadout = 0;
+  private expression: FaceExpression | null = null;
+  private expressionEnabled = false;
+  private expressionButton: HTMLButtonElement;
+  private expressionStatus: HTMLElement;
+  private generation = 0;
 
   constructor(private tracker: () => HandTracker | null) {
     this.element = document.createElement('div');
@@ -52,6 +58,20 @@ export class WebcamPanel {
     this.ctx = this.canvas.getContext('2d')!;
 
     this.element.appendChild(this.buildReadout());
+    const expressionPanel = document.createElement('div');
+    expressionPanel.className = 'expression-readout';
+    expressionPanel.innerHTML = `
+      <div class="expression-row">
+        <span>表情线索 <small>本地推理 · 默认关闭</small></span>
+        <button type="button" aria-pressed="false" data-role="expression-toggle">开启</button>
+      </div>
+      <p data-role="expression-status" role="status">未开启</p>
+      <p class="expression-note">开心／难过／愤怒仅为面部动作的演示性联想，不能判断真实情绪。面部模型在本地运行。</p>
+    `;
+    this.element.appendChild(expressionPanel);
+    this.expressionButton = expressionPanel.querySelector<HTMLButtonElement>('[data-role="expression-toggle"]')!;
+    this.expressionStatus = expressionPanel.querySelector<HTMLElement>('[data-role="expression-status"]')!;
+    this.expressionButton.addEventListener('click', () => void this.toggleExpression());
 
     const q = (sel: string) => this.element.querySelector(sel) as HTMLElement;
     this.bars = {
@@ -117,8 +137,47 @@ export class WebcamPanel {
     return wrap;
   }
 
+  private async toggleExpression(): Promise<void> {
+    if (this.expressionEnabled) {
+      this.stopExpression();
+      return;
+    }
+    const tracker = this.tracker();
+    if (!tracker) {
+      this.expressionStatus.textContent = '请先进入摄像头模式';
+      return;
+    }
+    this.expressionEnabled = true;
+    this.expressionButton.textContent = '关闭';
+    this.expressionButton.setAttribute('aria-pressed', 'true');
+    this.expressionStatus.textContent = '正在加载面部模型…';
+    const generation = ++this.generation;
+    const expression = new FaceExpression(tracker.video);
+    this.expression = expression;
+    expression.onUpdate = (text) => { if (generation === this.generation) this.expressionStatus.textContent = text; };
+    try {
+      await expression.start();
+    } catch {
+      if (generation === this.generation) {
+        this.stopExpression();
+        this.expressionStatus.textContent = '面部模型加载失败；请检查本地模型文件和控制台';
+      }
+    }
+  }
+
+  stopExpression(): void {
+    ++this.generation;
+    this.expression?.stop();
+    this.expression = null;
+    this.expressionEnabled = false;
+    this.expressionButton.textContent = '开启';
+    this.expressionButton.setAttribute('aria-pressed', 'false');
+    this.expressionStatus.textContent = '未开启';
+  }
+
   toggle(): void {
     this.visible = !this.visible;
+    if (!this.visible) this.stopExpression();
     this.element.classList.toggle('hidden', !this.visible);
   }
 

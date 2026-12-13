@@ -365,6 +365,12 @@ input[type='range']:disabled { opacity: 0.35; }
 .webcam-panel { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); width: min(34vw, 360px); border: 1px solid var(--line); background: #08080a; box-shadow: 0 12px 36px rgba(0,0,0,0.25); }
 .webcam-panel canvas { display: block; width: 100%; height: auto; }
 .webcam-label { position: absolute; top: 6px; left: 8px; color: rgba(255,255,255,0.62); font-size: 10px; letter-spacing: 0.08em; }
+.expression-readout { padding: 8px 10px; border-top: 1px solid var(--line); background: rgba(6, 8, 14, 0.96); font-size: 10px; }
+.expression-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.expression-row small { color: var(--ink-dim); font-size: 9px; }
+.expression-row button { min-height: 30px; padding: 4px 10px; }
+.expression-readout [data-role="expression-status"] { margin: 4px 0; color: var(--orange); }
+.expression-note { color: var(--ink-dim); line-height: 1.4; }
 
 /* ── 手势判定读数：把模型的判定过程摊开 ─────────────────────────────── */
 .webcam-readout {
